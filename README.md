@@ -43,6 +43,22 @@ npm run dev
 npm run dev -- --open
 ```
 
+## GraphQL API
+
+The API is available at `/api/graphql`. It exposes `ingredients(region)`, `ingredient(id)`, `threads`, and `thread(id)` queries. Ingredient results include tastes and seasons; enum values with hyphens use underscores in GraphQL (for example, `LIGHT_MEDIUM`).
+
+The `createThread(content, rating)` and `createReply(threadId, content)` mutations require a signed-in user. The API exposes user IDs and names for thread authors, but not authentication tables or account details.
+
+## Seeding sample ingredients
+
+After setting `DATABASE_URL` and applying the database schema, run:
+
+```sh
+npm run db:seed
+```
+
+The script inserts sample ingredients with taste and season data. It can be run again without duplicating existing sample records.
+
 ## Building
 
 To create a production version of your app:

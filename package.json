@@ -21,6 +21,7 @@
 		"db:push": "drizzle-kit push",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
+		"db:seed": "node scripts/seed-ingredients.js",
 		"db:studio": "drizzle-kit studio",
 		"auth:schema": "auth generate --config src/lib/server/auth.js --output src/lib/server/db/auth.schema.js --yes"
 	},
@@ -35,8 +36,7 @@
 		"@vitest/browser-playwright": "^5.1.0",
 		"auth": "^1.7.25",
 		"better-auth": "^1.7.25",
-		"drizzle-kit": "^0.31.11",
-		"drizzle-orm": "^1.0.0-rc.6",
+		"drizzle-kit": "^1.0.0-rc.6",
 		"eslint": "^10.15.0",
 		"eslint-plugin-svelte": "^3.24.1",
 		"globals": "^17.14.0",
@@ -52,7 +52,7 @@
 	},
 	"dependencies": {
 		"@apollo/server": "^5.5.2",
-		"drizzle-graphql": "^0.8.5",
+		"drizzle-orm": "^1.0.0-rc.6",
 		"graphql": "^16.15.0"
 	}
 }

@@ -8,8 +8,7 @@ import {
     uuid,
     varchar
 } from 'drizzle-orm/pg-core';
-import { user } from './auth.schema';
-import { defineRelations } from 'drizzle-orm';
+import { user } from './auth.schema.js';
 
 export const season = pgEnum('seasonality', [
     'spring',
@@ -80,4 +79,11 @@ export const ingredientSeason = pgTable('ingredient_season', {
     primaryKey({ columns: [ table.ingredientId, table.season ]}),
 ]);
 
-export * from './auth.schema';
+export const ingredientThread = pgTable('ingredient_thread', {
+    ingredientId: integer('ingredient_id').references(() => ingredient.id, { onDelete: 'set null' }),
+    threadId: uuid('thread_id').references(() => thread.id),
+}, (table) => [
+    primaryKey({ columns: [ table.ingredientId, table.threadId ]}),
+]);
+
+export * from './auth.schema.js';
