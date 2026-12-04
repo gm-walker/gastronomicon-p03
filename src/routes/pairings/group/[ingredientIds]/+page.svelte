@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { requestGraphQL } from '#lib/graphql-client.js';
+	import { averageThreadRating } from '#lib/pairing-threads.js';
 
 	/** @typedef {{ id: number, name: string }} PairingIngredient */
 	/** @typedef {{ id: string, content: string | null, publishedDate: string | null, author: { id: string, name: string } | null }} PairingReply */
@@ -26,6 +27,7 @@
 		errorMessage: ''
 	});
 	let currentRequestId = 0;
+	let averageRating = $derived(averageThreadRating(ingredientGroupPageState.threads));
 
 	$effect(() => {
 		const ingredientIdsParameter = page.params.ingredientIds;
@@ -178,6 +180,9 @@
 					? 'thread contains all these ingredients'
 					: 'threads contain all these ingredients'}
 			</p>
+			{#if averageRating !== null}
+				<p class="average-rating">Average rating: {averageRating.toFixed(1)}</p>
+			{/if}
 		</header>
 
 		{#if ingredientGroupPageState.threads.length === 0}

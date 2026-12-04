@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { requestGraphQL } from '#lib/graphql-client.js';
-	import { prioritizeExactPairThreads } from '#lib/pairing-threads.js';
+	import { averageThreadRating, prioritizeExactPairThreads } from '#lib/pairing-threads.js';
 
 	/** @typedef {{ id: number, name: string }} PairingIngredient */
 	/** @typedef {{ id: string, content: string | null, publishedDate: string | null, author: { id: string, name: string } | null }} PairingReply */
@@ -28,6 +28,7 @@
 		errorMessage: ''
 	});
 	let currentRequestId = 0;
+	let averageRating = $derived(averageThreadRating(pairingPageState.threads));
 
 	$effect(() => {
 		const firstIngredientId = Number(page.params.firstIngredientId);
@@ -174,6 +175,9 @@
 					? 'thread connects these ingredients'
 					: 'threads connect these ingredients'}
 			</p>
+			{#if averageRating !== null}
+				<p class="average-rating">Average rating: {averageRating.toFixed(1)}</p>
+			{/if}
 		</header>
 
 		{#if pairingPageState.threads.length === 0}
