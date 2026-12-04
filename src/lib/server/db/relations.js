@@ -27,6 +27,7 @@ export const relations = defineRelations(schema, (r) => ({
     ingredient: {
         tastes: r.many.ingredientTaste(),
         season: r.many.ingredientSeason(),
+        ingredientThreads: r.many.ingredientThread(),
     },
     ingredientTaste: {
         ingredient: r.one.ingredient({
@@ -40,6 +41,16 @@ export const relations = defineRelations(schema, (r) => ({
             to: r.ingredient.id,
         }),
     },
+    ingredientThread: {
+        ingredient: r.one.ingredient({
+            from: r.ingredientThread.ingredientId,
+            to: r.ingredient.id,
+        }),
+        thread: r.one.thread({
+            from: r.ingredientThread.threadId,
+            to: r.thread.id,
+        }),
+    },
     // Thread Relations
     thread: {
         author: r.one.user({
@@ -47,6 +58,7 @@ export const relations = defineRelations(schema, (r) => ({
             to: r.user.id,
         }),
         replies: r.many.reply(),
+        ingredientThreads: r.many.ingredientThread(),
     },
     // Reply Relations
     reply: {

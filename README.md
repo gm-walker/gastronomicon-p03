@@ -49,7 +49,7 @@ The API is available at `/api/graphql`. It exposes `ingredients(region)`, `ingre
 
 The `createThread(content, rating)` and `createReply(threadId, content)` mutations require a signed-in user. The API exposes user IDs and names for thread authors, but not authentication tables or account details.
 
-## Seeding sample ingredients
+## Seeding sample data
 
 After setting `DATABASE_URL` and applying the database schema, run:
 
@@ -57,7 +57,7 @@ After setting `DATABASE_URL` and applying the database schema, run:
 npm run db:seed
 ```
 
-The script inserts sample ingredients with taste and season data. It can be run again without duplicating existing sample records.
+The script inserts sample ingredients with taste and season data, along with sample users, threads, and replies. It can be run again without duplicating existing sample records.
 
 ## Building
 

@@ -1,4 +1,4 @@
-import { asc, desc, eq } from 'drizzle-orm';
+import { asc, countDistinct, desc, eq, inArray } from 'drizzle-orm';
 import {
 	GraphQLEnumType,
 	GraphQLError,
@@ -14,6 +14,7 @@ import {
 	ingredient as ingredientTable,
 	ingredientSeason,
 	ingredientTaste,
+	ingredientThread,
 	reply as replyTable,
 	season as seasonEnum,
 	taste as tasteEnum,
@@ -48,9 +49,10 @@ const User = new GraphQLObjectType({
 	}
 });
 
+/** @type {GraphQLObjectType} */
 const Ingredient = new GraphQLObjectType({
 	name: 'Ingredient',
-	fields: {
+	fields: () => ({
 		id: { type: new GraphQLNonNull(GraphQLInt) },
 		name: { type: new GraphQLNonNull(GraphQLString) },
 		volume: { type: new GraphQLNonNull(Volume) },
@@ -77,8 +79,20 @@ const Ingredient = new GraphQLObjectType({
 					.where(eq(ingredientSeason.ingredientId, id));
 				return rows.map(({ value }) => value);
 			}
+		},
+		threads: {
+			type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(Thread))),
+			resolve: async ({ id }, _args, { db }) => {
+				/** @type {{ thread: typeof threadTable.$inferSelect }[]} */
+				const rows = await db
+					.select({ thread: threadTable })
+					.from(ingredientThread)
+					.innerJoin(threadTable, eq(ingredientThread.threadId, threadTable.id))
+					.where(eq(ingredientThread.ingredientId, id));
+				return rows.map(({ thread }) => thread);
+			}
 		}
-	}
+	})
 });
 
 const Reply = new GraphQLObjectType({
@@ -106,6 +120,7 @@ const Reply = new GraphQLObjectType({
 	}
 });
 
+/** @type {GraphQLObjectType} */
 const Thread = new GraphQLObjectType({
 	name: 'Thread',
 	fields: {
@@ -128,6 +143,18 @@ const Thread = new GraphQLObjectType({
 		},
 		content: { type: GraphQLString },
 		rating: { type: GraphQLInt },
+		ingredients: {
+			type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(Ingredient))),
+			resolve: async ({ id }, _args, { db }) => {
+				/** @type {{ ingredient: typeof ingredientTable.$inferSelect }[]} */
+				const rows = await db
+					.select({ ingredient: ingredientTable })
+					.from(ingredientThread)
+					.innerJoin(ingredientTable, eq(ingredientThread.ingredientId, ingredientTable.id))
+					.where(eq(ingredientThread.threadId, id));
+				return rows.map(({ ingredient }) => ingredient);
+			}
+		},
 		replies: {
 			type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(Reply))),
 			resolve: async ({ id }, _args, { db }) =>
@@ -179,6 +206,80 @@ export const schema = new GraphQLSchema({
 				resolve: (_source, _args, { db }) =>
 					db.select().from(threadTable).orderBy(desc(threadTable.publishedDate))
 			},
+			threadsForPairing: {
+				type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(Thread))),
+				args: {
+					firstIngredientId: { type: new GraphQLNonNull(GraphQLInt) },
+					secondIngredientId: { type: new GraphQLNonNull(GraphQLInt) }
+				},
+				resolve: async (_source, { firstIngredientId, secondIngredientId }, { db }) => {
+					if (
+						firstIngredientId <= 0 ||
+						secondIngredientId <= 0 ||
+						firstIngredientId === secondIngredientId
+					) {
+						throw new GraphQLError('A pairing requires two distinct positive ingredient IDs', {
+							extensions: { code: 'BAD_USER_INPUT' }
+						});
+					}
+
+					/** @type {{ thread: typeof threadTable.$inferSelect }[]} */
+					const matchingRows = await db
+						.select({ thread: threadTable })
+						.from(ingredientThread)
+						.innerJoin(threadTable, eq(ingredientThread.threadId, threadTable.id))
+						.where(
+							inArray(ingredientThread.ingredientId, [
+								firstIngredientId,
+								secondIngredientId
+							])
+						)
+						.groupBy(threadTable.id)
+						.having(eq(countDistinct(ingredientThread.ingredientId), 2))
+						.orderBy(desc(threadTable.publishedDate));
+
+					return matchingRows.map(({ thread }) => thread);
+				}
+			},
+			threadsForIngredientGroup: {
+				type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(Thread))),
+				args: {
+					ingredientIds: {
+						type: new GraphQLNonNull(
+							new GraphQLList(new GraphQLNonNull(GraphQLInt))
+						)
+					}
+				},
+				resolve: async (
+					_source,
+					/** @type {{ ingredientIds: number[] }} */ args,
+					{ db }
+				) => {
+					const { ingredientIds } = args;
+					if (
+						ingredientIds.length < 2 ||
+						ingredientIds.some((ingredientId) => ingredientId <= 0) ||
+						new Set(ingredientIds).size !== ingredientIds.length
+					) {
+						throw new GraphQLError(
+							'A pairing requires at least two distinct positive ingredient IDs',
+							{ extensions: { code: 'BAD_USER_INPUT' } }
+						);
+					}
+
+					/** @type {{ thread: typeof threadTable.$inferSelect }[]} */
+					const matchingRows = await db
+						.select({ thread: threadTable })
+						.from(ingredientThread)
+						.innerJoin(threadTable, eq(ingredientThread.threadId, threadTable.id))
+						.where(inArray(ingredientThread.ingredientId, ingredientIds))
+						.groupBy(threadTable.id)
+						.having(eq(countDistinct(ingredientThread.ingredientId), ingredientIds.length))
+						.orderBy(desc(threadTable.publishedDate));
+
+					return matchingRows.map(({ thread }) => thread);
+				}
+			},
 			thread: {
 				type: Thread,
 				args: { id: { type: new GraphQLNonNull(GraphQLID) } },
@@ -200,15 +301,39 @@ export const schema = new GraphQLSchema({
 				type: new GraphQLNonNull(Thread),
 				args: {
 					content: { type: new GraphQLNonNull(GraphQLString) },
+					ingredientIds: {
+						type: new GraphQLNonNull(
+							new GraphQLList(new GraphQLNonNull(GraphQLInt))
+						)
+					},
 					rating: { type: GraphQLInt }
 				},
-				resolve: async (_source, { content, rating }, context) => {
+				resolve: async (_source, { content, ingredientIds, rating }, context) => {
 					const authorId = requireUser(context);
-					const [result] = await context.db
-						.insert(threadTable)
-						.values({ authorId, content, rating: rating ?? null })
-						.returning();
-					return result;
+					/** @type {number[]} */
+					const ids = ingredientIds;
+					if (new Set(ids).size < 2) {
+						throw new GraphQLError('A thread must link to at least two distinct ingredients', {
+							extensions: { code: 'BAD_USER_INPUT' }
+						});
+					}
+
+					return context.db.transaction(async (
+						/** @type {import('drizzle-orm/postgres-js').PostgresJsTransaction<typeof import('./db/relations.js').relations>} */
+						tx
+					) => {
+						const [result] = await tx
+							.insert(threadTable)
+							.values({ authorId, content, rating: rating ?? null })
+							.returning();
+						await tx.insert(ingredientThread).values(
+							ids.map((ingredientId) => ({
+								ingredientId,
+								threadId: result.id
+							}))
+						);
+						return result;
+					});
 				}
 			},
 			createReply: {

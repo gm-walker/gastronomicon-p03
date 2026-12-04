@@ -80,8 +80,8 @@ export const ingredientSeason = pgTable('ingredient_season', {
 ]);
 
 export const ingredientThread = pgTable('ingredient_thread', {
-    ingredientId: integer('ingredient_id').references(() => ingredient.id, { onDelete: 'set null' }),
-    threadId: uuid('thread_id').references(() => thread.id),
+    ingredientId: integer('ingredient_id').notNull().references(() => ingredient.id, { onDelete: 'cascade' }),
+    threadId: uuid('thread_id').notNull().references(() => thread.id, { onDelete: 'cascade' }),
 }, (table) => [
     primaryKey({ columns: [ table.ingredientId, table.threadId ]}),
 ]);

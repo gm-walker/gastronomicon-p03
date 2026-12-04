@@ -1,0 +1,173 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "820c2ead-d763-44e1-9125-8fa97ff9fb7f",
+  "prevIds": [
+    "8015ebb8-d96a-4183-8f2c-a236a5ad9db2"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "ingredient_thread"
+      ],
+      "writes": [
+        "s|tbl|public.ingredient_thread",
+        "n|tbl|public.ingredient_thread",
+        "e|tbl|public.ingredient_thread",
+        "n|rel|public.ingredient_thread",
+        "n|type|public.ingredient_thread",
+        "n|rel|public.ingredient_thread_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "ingredient_thread"
+      ],
+      "writes": [
+        "s|fk|public.ingredient_thread.ingredient_thread_ingredient_id_ingredient_id_fkey",
+        "n|fk|public.ingredient_thread.ingredient_thread_ingredient_id_ingredient_id_fkey",
+        "e|fk|public.ingredient_thread.ingredient_thread_ingredient_id_ingredient_id_fkey",
+        "n|con|public.ingredient_thread.ingredient_thread_ingredient_id_ingredient_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.ingredient_thread",
+        "n|sch|public",
+        "n|tbl|public.ingredient",
+        "n|sch|public",
+        "n|col|public.ingredient_thread.ingredient_id",
+        "n|col|public.ingredient.id",
+        "e|uniqueness|public.ingredient.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "ingredient_thread"
+      ],
+      "writes": [
+        "s|fk|public.ingredient_thread.ingredient_thread_thread_id_thread_id_fkey",
+        "n|fk|public.ingredient_thread.ingredient_thread_thread_id_thread_id_fkey",
+        "e|fk|public.ingredient_thread.ingredient_thread_thread_id_thread_id_fkey",
+        "n|con|public.ingredient_thread.ingredient_thread_thread_id_thread_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.ingredient_thread",
+        "n|sch|public",
+        "n|tbl|public.thread",
+        "n|sch|public",
+        "n|col|public.ingredient_thread.thread_id",
+        "n|col|public.thread.id",
+        "e|uniqueness|public.thread.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "ingredient_thread",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ingredient_thread",
+        "name": "ingredient_id",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ingredient_thread",
+        "name": "thread_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ingredient_thread",
+        "name": "ingredient_thread_ingredient_id_ingredient_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "ingredient_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "ingredient",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ingredient_thread",
+        "name": "ingredient_thread_thread_id_thread_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "thread_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "thread",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ingredient_thread",
+        "name": "ingredient_thread_pkey",
+        "columns": [
+          "ingredient_id",
+          "thread_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}
