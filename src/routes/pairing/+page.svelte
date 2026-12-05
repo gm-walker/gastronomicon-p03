@@ -1,147 +1,180 @@
 <script>
 	import { browser } from '$app/env';
 	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { requestGraphQL } from '#lib/graphql-client.js';
 	import { averageThreadRating } from '#lib/pairing-threads.js';
+	import {
+		buildPairingUrl,
+		canonicalPairingIds,
+		canonicalPairingNames,
+		parsePairingSearch
+	} from '#lib/pairing-routes.js';
 
 	/** @typedef {{ id: number, name: string }} PairingIngredient */
-	/** @typedef {{ id: string, content: string | null, publishedDate: string | null, author: { id: string, name: string } | null }} PairingReply */
-	/** @typedef {{ id: string, content: string | null, rating: number | null, publishedDate: string | null, author: { id: string, name: string } | null, ingredients: PairingIngredient[], replies: PairingReply[] }} PairingThread */
-	/** @typedef {Record<string, PairingIngredient | PairingThread[] | null> & { threadsForIngredientGroup: PairingThread[] }} IngredientGroupResponse */
+	/** @typedef {{ id: string, content: string | null, rating: number | null, publishedDate: string | null, author: { id: string, name: string } | null, ingredients: PairingIngredient[], replies: { id: string, content: string | null, publishedDate: string | null, author: { id: string, name: string } | null }[] }} PairingThread */
 	/**
 	 * @typedef {{
 	 *   ingredients: PairingIngredient[],
 	 *   threads: PairingThread[],
 	 *   isLoading: boolean,
 	 *   errorMessage: string
-	 * }} IngredientGroupPageState
+	 * }} PairingPageState
 	 */
 
-	/** @type {IngredientGroupPageState} */
-	let ingredientGroupPageState = $state({
+	/** @type {PairingPageState} */
+	let pairingPageState = $state({
 		ingredients: [],
 		threads: [],
 		isLoading: true,
 		errorMessage: ''
 	});
 	let currentRequestId = 0;
-	let averageRating = $derived(averageThreadRating(ingredientGroupPageState.threads));
+	let averageRating = $derived(averageThreadRating(pairingPageState.threads));
 
 	$effect(() => {
-		const ingredientIdsParameter = page.params.ingredientIds;
 		if (!browser) return;
 
 		const requestId = ++currentRequestId;
-		const ingredientIdStrings = ingredientIdsParameter?.split(',') ?? [];
-		const ingredientIds = ingredientIdStrings.map(Number);
-		if (
-			ingredientIdStrings.length < 3 ||
-			ingredientIdStrings.some((idString) => !/^[1-9]\d*$/.test(idString)) ||
-			ingredientIds.some(
-				(ingredientId) =>
-					!Number.isSafeInteger(ingredientId) || ingredientId > 2_147_483_647
-			) ||
-			new Set(ingredientIds).size !== ingredientIds.length
-		) {
-			ingredientGroupPageState = {
+		const parsed = parsePairingSearch(page.url.searchParams);
+		if (parsed.type === 'invalid') {
+			pairingPageState = {
 				ingredients: [],
 				threads: [],
 				isLoading: false,
-				errorMessage: 'A pairing needs at least three distinct, valid ingredients.'
+				errorMessage: parsed.message
 			};
 			return;
 		}
 
-		const canonicalIngredientIds = [...ingredientIds]
-			.sort((firstId, secondId) => firstId - secondId)
-			.join(',');
-		if (ingredientIdsParameter !== canonicalIngredientIds) {
-			const canonicalPairingPath = resolve('/pairings/group/[ingredientIds]', {
-				ingredientIds: canonicalIngredientIds
-			});
-			void goto(canonicalPairingPath, { replace: true });
+		const canonicalValues =
+			parsed.type === 'names'
+				? canonicalPairingNames(parsed.values)
+				: canonicalPairingIds(parsed.values);
+		const canonicalUrl =
+			parsed.type === 'names'
+				? buildPairingUrl('ingredient', canonicalValues)
+				: buildPairingUrl('ingredientId', canonicalValues);
+		if (
+			canonicalValues.some((value, index) => parsed.values[index] !== value)
+		) {
+			void goto(canonicalUrl, { replace: true });
 			return;
 		}
 
-		ingredientGroupPageState = {
+		pairingPageState = {
 			ingredients: [],
 			threads: [],
 			isLoading: true,
 			errorMessage: ''
 		};
-		void loadIngredientGroupPage(ingredientIds, requestId);
+		if (parsed.type === 'names') {
+			void loadNamePairing(parsed.values, requestId);
+		} else {
+			void loadIdPairing(parsed.values, requestId);
+		}
 
 		return () => {
 			currentRequestId += 1;
 		};
 	});
 
-	/**
-	 * @param {number[]} ingredientIds
-	 * @param {number} requestId
-	 */
-	async function loadIngredientGroupPage(ingredientIds, requestId) {
+	/** @param {string[]} names @param {number} requestId */
+	async function loadNamePairing(names, requestId) {
 		try {
-			const ingredientAliases = ingredientIds
+			const aliases = names
 				.map(
-					(ingredientId, index) =>
-						`selectedIngredient${index}: ingredient(id: ${ingredientId}) { id name }`
+					(name, index) =>
+						`selectedIngredient${index}: ingredientByName(name: ${JSON.stringify(name)}) { id name }`
 				)
 				.join('\n');
-			/** @type {IngredientGroupResponse} */
-			const pairingData = await requestGraphQL(`
-				query IngredientGroupThreads {
-					${ingredientAliases}
-					threadsForIngredientGroup(ingredientIds: [${ingredientIds.join(',')}]) {
-						id
-						content
-						rating
-						publishedDate
-						author { id name }
-						ingredients { id name }
-						replies {
-							id
-							content
-							publishedDate
-							author { id name }
-						}
-					}
-				}
-			`);
-
+			const lookup = await requestGraphQL(
+				`query PairingIngredientLookup { ${aliases} }`
+			);
 			if (requestId !== currentRequestId) return;
 
-			/** @type {PairingIngredient[]} */
-			const selectedIngredients = [];
-			for (let ingredientIndex = 0; ingredientIndex < ingredientIds.length; ingredientIndex += 1) {
-				const selectedIngredient = pairingData[`selectedIngredient${ingredientIndex}`];
-				if (!selectedIngredient || Array.isArray(selectedIngredient)) {
-					ingredientGroupPageState.errorMessage =
-						'One or more ingredients could not be found.';
+			const ingredients = [];
+			const ingredientIds = [];
+			for (let index = 0; index < names.length; index += 1) {
+				const ingredient = lookup[`selectedIngredient${index}`];
+				if (!ingredient) {
+					pairingPageState.errorMessage = 'One or more ingredients could not be found.';
 					return;
 				}
-				selectedIngredients.push(selectedIngredient);
+				ingredients.push(ingredient);
+				ingredientIds.push(ingredient.id);
 			}
-
-			ingredientGroupPageState.ingredients = selectedIngredients;
-			ingredientGroupPageState.threads = pairingData.threadsForIngredientGroup;
+			await loadThreads(ingredients, ingredientIds, requestId);
 		} catch (error) {
 			if (requestId !== currentRequestId) return;
-			ingredientGroupPageState.errorMessage =
-				error instanceof Error ? error.message : 'Could not load threads for this pairing.';
+			pairingPageState.errorMessage =
+				error instanceof Error ? error.message : 'Could not load this pairing.';
 		} finally {
-			if (requestId === currentRequestId) {
-				ingredientGroupPageState.isLoading = false;
-			}
+			if (requestId === currentRequestId) pairingPageState.isLoading = false;
 		}
+	}
+
+	/** @param {number[]} ids @param {number} requestId */
+	async function loadIdPairing(ids, requestId) {
+		try {
+			const aliases = ids
+				.map(
+					(id, index) =>
+						`selectedIngredient${index}: ingredient(id: ${id}) { id name }`
+				)
+				.join('\n');
+			const lookup = await requestGraphQL(
+				`query PairingIngredientLookup { ${aliases} }`
+			);
+			if (requestId !== currentRequestId) return;
+
+			const ingredients = [];
+			for (let index = 0; index < ids.length; index += 1) {
+				const ingredient = lookup[`selectedIngredient${index}`];
+				if (!ingredient) {
+					pairingPageState.errorMessage = 'One or more ingredients could not be found.';
+					return;
+				}
+				ingredients.push(ingredient);
+			}
+			await loadThreads(ingredients, ids, requestId);
+		} catch (error) {
+			if (requestId !== currentRequestId) return;
+			pairingPageState.errorMessage =
+				error instanceof Error ? error.message : 'Could not load this pairing.';
+		} finally {
+			if (requestId === currentRequestId) pairingPageState.isLoading = false;
+		}
+	}
+
+	/** @param {PairingIngredient[]} ingredients @param {number[]} ingredientIds @param {number} requestId */
+	async function loadThreads(ingredients, ingredientIds, requestId) {
+		const threadData = await requestGraphQL(`
+			query PairingThreads {
+				threadsForIngredientGroup(ingredientIds: [${ingredientIds.join(',')}]) {
+					id
+					content
+					rating
+					publishedDate
+					author { id name }
+					ingredients { id name }
+					replies {
+						id
+						content
+						publishedDate
+						author { id name }
+					}
+				}
+			}
+		`);
+		if (requestId !== currentRequestId) return;
+		pairingPageState.ingredients = ingredients;
+		pairingPageState.threads = threadData.threadsForIngredientGroup;
 	}
 
 	/** @param {string | null} publishedDate */
 	function formatPublishedDate(publishedDate) {
 		if (!publishedDate) return 'Date unavailable';
-
 		const parsedDate = new Date(publishedDate);
 		if (Number.isNaN(parsedDate.getTime())) return 'Date unavailable';
 		return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(parsedDate);
@@ -149,47 +182,41 @@
 </script>
 
 <svelte:head>
-	<title>
-		{ingredientGroupPageState.ingredients.length
-			? ingredientGroupPageState.ingredients.map(({ name }) => name).join(' + ')
-			: 'Ingredient group'} | Gastronomicon
-	</title>
+	<title>{pairingPageState.ingredients.map(({ name }) => name).join(' + ') || 'Pairing'} | Gastronomicon</title>
 </svelte:head>
 
 <main>
-	<a class="back-link" href={resolve('/')}>← Back to ingredient graph</a>
+	<a class="back-link" href="/">← Back to ingredient graph</a>
 
-	{#if ingredientGroupPageState.isLoading}
+	{#if pairingPageState.isLoading}
 		<p class="status-message" role="status">Loading threads for this pairing...</p>
-	{:else if ingredientGroupPageState.errorMessage}
-		<p class="status-message error-message" role="alert">
-			{ingredientGroupPageState.errorMessage}
-		</p>
+	{:else if pairingPageState.errorMessage}
+		<p class="status-message error-message" role="alert">{pairingPageState.errorMessage}</p>
 	{:else}
 		<header class="page-header">
 			<p class="eyebrow">Ingredient pairing</p>
 			<h1>
-				{#each ingredientGroupPageState.ingredients as ingredient, index (ingredient.id)}
+				{#each pairingPageState.ingredients as ingredient, index (ingredient.id)}
 					{#if index > 0}<span aria-hidden="true">+</span>{/if}
 					{ingredient.name}
 				{/each}
 			</h1>
 			<p class="thread-count">
-				{ingredientGroupPageState.threads.length}
-				{ingredientGroupPageState.threads.length === 1
-					? 'thread contains all these ingredients'
-					: 'threads contain all these ingredients'}
+				{pairingPageState.threads.length}
+				{pairingPageState.threads.length === 1
+					? 'thread connects these ingredients'
+					: 'threads connect these ingredients'}
 			</p>
 			{#if averageRating !== null}
 				<p class="average-rating">Average rating: {averageRating.toFixed(1)}</p>
 			{/if}
 		</header>
 
-		{#if ingredientGroupPageState.threads.length === 0}
-			<p class="empty-state">No threads contain all of these ingredients yet.</p>
+		{#if pairingPageState.threads.length === 0}
+			<p class="empty-state">No threads connect this pairing yet.</p>
 		{:else}
 			<ol class="thread-list">
-				{#each ingredientGroupPageState.threads as threadRecord (threadRecord.id)}
+				{#each pairingPageState.threads as threadRecord (threadRecord.id)}
 					<li>
 						<article class="thread-card">
 							<h2>{threadRecord.content || 'Untitled thread'}</h2>
@@ -280,12 +307,14 @@
 
 	.thread-count,
 	.status-message,
-	.empty-state {
+	.empty-state,
+	.average-rating {
 		color: #58675e;
 		text-align: center;
 	}
 
-	.thread-count {
+	.thread-count,
+	.average-rating {
 		margin: 0.75rem 0 0;
 	}
 
