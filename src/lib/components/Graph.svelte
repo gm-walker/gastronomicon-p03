@@ -1,9 +1,9 @@
 <script>
 	import * as d3 from 'd3';
 	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { requestGraphQL } from '#lib/graphql-client.js';
+	import { buildPairingUrl } from '#lib/pairing-routes.js';
 
 	/** @typedef {{ id: number, name: string, volume: string, weight: string, region: string }} Ingredient */
 	/** @typedef {Ingredient & import('d3').SimulationNodeDatum & { isSelected: boolean }} GraphNode */
@@ -330,31 +330,52 @@
 			return typeof endpoint === 'number' ? endpoint : Number(endpoint);
 	}
 
+	/** @param {number | GraphNode | string} endpoint */
+	function getIngredientName(endpoint) {
+			if (typeof endpoint === 'object') return endpoint.name;
+			const ingredient = threadRecords
+				.flatMap((threadRecord) => threadRecord.ingredients)
+				.find((candidate) => candidate.id === Number(endpoint));
+			return ingredient?.name ?? '';
+	}
+
 	function openIngredientGroupPage() {
 		const selectedIngredientIds = [
 			...new Set(selectedIngredients.map((ingredient) => ingredient.id))
 		].sort((firstId, secondId) => firstId - secondId);
 		if (selectedIngredientIds.length < 3) return;
 
-		const ingredientGroupPath = resolve('/pairings/group/[ingredientIds]', {
-			ingredientIds: selectedIngredientIds.join(',')
-		});
+		const selectedNames = selectedIngredients.map((ingredient) => ingredient.name);
+		const useIds = new Set(selectedNames).size !== selectedNames.length;
+		const ingredientGroupPath = useIds
+			? buildPairingUrl('ingredientId', selectedIngredientIds)
+			: buildPairingUrl(
+					'ingredient',
+					[...selectedNames].sort((firstName, secondName) =>
+						firstName.localeCompare(secondName)
+					)
+				);
 		void goto(ingredientGroupPath);
 	}
 
 	/** @param {GraphLink} link */
 	function openPairingPage(link) {
-			const sourceIngredientId = getIngredientId(link.source);
-			const targetIngredientId = getIngredientId(link.target);
-			const [firstIngredientId, secondIngredientId] = [
-				sourceIngredientId,
-				targetIngredientId
-			].sort((firstId, secondId) => firstId - secondId);
-
-			const pairingPath = resolve('/pairings/[firstIngredientId]/[secondIngredientId]', {
-				firstIngredientId: String(firstIngredientId),
-				secondIngredientId: String(secondIngredientId)
-			});
+			const sourceIngredientName = getIngredientName(link.source);
+			const targetIngredientName = getIngredientName(link.target);
+			const [firstIngredientName, secondIngredientName] = [
+				sourceIngredientName,
+				targetIngredientName
+			].sort((firstName, secondName) => firstName.localeCompare(secondName));
+			const useIds = firstIngredientName === secondIngredientName;
+			const pairingPath = useIds
+				? buildPairingUrl('ingredientId', [
+						getIngredientId(link.source),
+						getIngredientId(link.target)
+					])
+				: buildPairingUrl('ingredient', [
+						firstIngredientName,
+						secondIngredientName
+					]);
 			void goto(pairingPath);
 	}
 </script>
