@@ -174,6 +174,24 @@ function requireUser(context) {
 	return userId;
 }
 
+/**
+ * @param {import('drizzle-orm/postgres-js').PostgresJsDatabase<typeof import('./db/relations.js').relations>} db
+ * @param {number[]} ingredientIds
+ */
+async function threadsForIngredientIds(db, ingredientIds) {
+	/** @type {{ thread: typeof threadTable.$inferSelect }[]} */
+	const matchingRows = await db
+		.select({ thread: threadTable })
+		.from(ingredientThread)
+		.innerJoin(threadTable, eq(ingredientThread.threadId, threadTable.id))
+		.where(inArray(ingredientThread.ingredientId, ingredientIds))
+		.groupBy(threadTable.id)
+		.having(eq(countDistinct(ingredientThread.ingredientId), ingredientIds.length))
+		.orderBy(desc(threadTable.publishedDate));
+
+	return matchingRows.map(({ thread }) => thread);
+}
+
 export const schema = new GraphQLSchema({
 	query: new GraphQLObjectType({
 		name: 'Query',
@@ -201,45 +219,28 @@ export const schema = new GraphQLSchema({
 					return result ?? null;
 				}
 			},
+			ingredientByName: {
+				type: Ingredient,
+				args: { name: { type: new GraphQLNonNull(GraphQLString) } },
+				resolve: async (_source, { name }, { db }) => {
+					const matches = await db
+						.select()
+						.from(ingredientTable)
+						.where(eq(ingredientTable.name, name))
+						.limit(2);
+					if (matches.length > 1) {
+						throw new GraphQLError(
+							`Multiple ingredients are named "${name}"`,
+							{ extensions: { code: 'BAD_USER_INPUT' } }
+						);
+					}
+					return matches[0] ?? null;
+				}
+			},
 			threads: {
 				type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(Thread))),
 				resolve: (_source, _args, { db }) =>
 					db.select().from(threadTable).orderBy(desc(threadTable.publishedDate))
-			},
-			threadsForPairing: {
-				type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(Thread))),
-				args: {
-					firstIngredientId: { type: new GraphQLNonNull(GraphQLInt) },
-					secondIngredientId: { type: new GraphQLNonNull(GraphQLInt) }
-				},
-				resolve: async (_source, { firstIngredientId, secondIngredientId }, { db }) => {
-					if (
-						firstIngredientId <= 0 ||
-						secondIngredientId <= 0 ||
-						firstIngredientId === secondIngredientId
-					) {
-						throw new GraphQLError('A pairing requires two distinct positive ingredient IDs', {
-							extensions: { code: 'BAD_USER_INPUT' }
-						});
-					}
-
-					/** @type {{ thread: typeof threadTable.$inferSelect }[]} */
-					const matchingRows = await db
-						.select({ thread: threadTable })
-						.from(ingredientThread)
-						.innerJoin(threadTable, eq(ingredientThread.threadId, threadTable.id))
-						.where(
-							inArray(ingredientThread.ingredientId, [
-								firstIngredientId,
-								secondIngredientId
-							])
-						)
-						.groupBy(threadTable.id)
-						.having(eq(countDistinct(ingredientThread.ingredientId), 2))
-						.orderBy(desc(threadTable.publishedDate));
-
-					return matchingRows.map(({ thread }) => thread);
-				}
 			},
 			threadsForIngredientGroup: {
 				type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(Thread))),
@@ -266,18 +267,7 @@ export const schema = new GraphQLSchema({
 							{ extensions: { code: 'BAD_USER_INPUT' } }
 						);
 					}
-
-					/** @type {{ thread: typeof threadTable.$inferSelect }[]} */
-					const matchingRows = await db
-						.select({ thread: threadTable })
-						.from(ingredientThread)
-						.innerJoin(threadTable, eq(ingredientThread.threadId, threadTable.id))
-						.where(inArray(ingredientThread.ingredientId, ingredientIds))
-						.groupBy(threadTable.id)
-						.having(eq(countDistinct(ingredientThread.ingredientId), ingredientIds.length))
-						.orderBy(desc(threadTable.publishedDate));
-
-					return matchingRows.map(({ thread }) => thread);
+					return threadsForIngredientIds(db, ingredientIds);
 				}
 			},
 			thread: {

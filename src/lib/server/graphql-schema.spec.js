@@ -54,6 +54,58 @@ test('queries ingredient enum values and their associated tastes and seasons', a
 	});
 });
 
+test('resolves an ingredient by exact name', async () => {
+	const tomato = {
+		id: 1,
+		name: 'Tomato',
+		volume: 'moderate',
+		weight: 'light-medium',
+		region: 'Mediterranean'
+	};
+	const db = {
+		select: () => ({
+			from: (/** @type {object} */ table) => ({
+				where: () => ({
+					limit: async () => (table === ingredient ? [tomato] : [])
+				})
+			})
+		})
+	};
+
+	const result = await graphql({
+		schema,
+		source: '{ ingredientByName(name: "Tomato") { id name } }',
+		contextValue: { db }
+	});
+
+	expect(result.errors).toBeUndefined();
+	expect(result.data).toEqual({ ingredientByName: { id: 1, name: 'Tomato' } });
+});
+
+test('rejects ambiguous ingredient names', async () => {
+	const db = {
+		select: () => ({
+			from: () => ({
+				where: () => ({
+					limit: async () => [
+						{ id: 1, name: 'Tomato' },
+						{ id: 2, name: 'Tomato' }
+					]
+				})
+			})
+		})
+	};
+
+	const result = await graphql({
+		schema,
+		source: '{ ingredientByName(name: "Tomato") { id name } }',
+		contextValue: { db }
+	});
+
+	expect(result.errors?.[0]?.message).toBe('Multiple ingredients are named "Tomato"');
+	expect(result.errors?.[0]?.extensions.code).toBe('BAD_USER_INPUT');
+});
+
 test('requires a signed-in user to create a thread', async () => {
 	const result = await graphql({
 		schema,
@@ -108,87 +160,6 @@ test('resolves related threads and ingredients through ingredientThread links', 
 		ingredient: { threads: [{ id: 'thread-1' }] },
 		thread: { ingredients: [{ id: 1, name: 'Tomato' }] }
 	});
-});
-
-test('returns threads linked to both ingredients, including threads with additional ingredients', async () => {
-	const matchingThread = {
-		id: 'thread-with-three-ingredients',
-		content: 'Tomato, basil, and olive'
-	};
-	/** @type {string[]} */
-	const querySteps = [];
-	const queryBuilder = {
-		where: () => {
-			querySteps.push('where');
-			return queryBuilder;
-		},
-		groupBy: () => {
-			querySteps.push('groupBy');
-			return queryBuilder;
-		},
-		having: () => {
-			querySteps.push('having');
-			return queryBuilder;
-		},
-		orderBy: async () => {
-			querySteps.push('orderBy');
-			return [{ thread: matchingThread }];
-		}
-	};
-	const db = {
-		select: (/** @type {object} */ selection) => {
-			expect(selection).toEqual({ thread: threadTable });
-			return {
-				from: (/** @type {object} */ table) => {
-					expect(table).toBe(ingredientThread);
-					return {
-						innerJoin: (/** @type {object} */ joinedTable) => {
-							expect(joinedTable).toBe(threadTable);
-							return queryBuilder;
-						}
-					};
-				}
-			};
-		}
-	};
-
-	const result = await graphql({
-		schema,
-		source: `
-			{
-				threadsForPairing(firstIngredientId: 1, secondIngredientId: 2) {
-					id
-					content
-				}
-			}
-		`,
-		contextValue: { db }
-	});
-
-	expect(result.errors).toBeUndefined();
-	expect(result.data).toEqual({
-		threadsForPairing: [
-			{ id: 'thread-with-three-ingredients', content: 'Tomato, basil, and olive' }
-		]
-	});
-	expect(querySteps).toEqual(['where', 'groupBy', 'having', 'orderBy']);
-});
-
-test('rejects pairing queries with duplicate ingredient IDs', async () => {
-	const result = await graphql({
-		schema,
-		source: `
-			{
-				threadsForPairing(firstIngredientId: 1, secondIngredientId: 1) { id }
-			}
-		`,
-		contextValue: { db: {} }
-	});
-
-	expect(result.errors?.[0]?.message).toBe(
-		'A pairing requires two distinct positive ingredient IDs'
-	);
-	expect(result.errors?.[0]?.extensions.code).toBe('BAD_USER_INPUT');
 });
 
 test('returns threads linked to every ingredient in a group', async () => {
