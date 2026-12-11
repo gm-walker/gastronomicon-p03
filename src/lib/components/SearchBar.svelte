@@ -2,6 +2,7 @@
 	import { Plus } from 'lucide-svelte';
 	import { onMount } from 'svelte';
 	import { requestGraphQL } from '#lib/graphql-client.js';
+	import { ingredientsToAdd } from '#lib/ingredient-search.js';
 
 	/** @typedef {{ id: number, name: string, volume: string, weight: string, region: string }} Ingredient */
 
@@ -36,37 +37,34 @@
 		event.preventDefault();
 		errorMessage = '';
 
-		const normalizedSearchTerm = searchTerm.trim().toLocaleLowerCase();
-		if (!normalizedSearchTerm) return;
-
-		const selectedIngredient = availableIngredients.find(
-			(ingredient) => ingredient.name.toLocaleLowerCase() === normalizedSearchTerm
+		const result = ingredientsToAdd(
+			searchTerm,
+			availableIngredients,
+			selectedIngredientIds
 		);
-
-		if (!selectedIngredient) {
-			errorMessage = 'Choose an ingredient from the available names.';
+		if (result.errorMessage) {
+			errorMessage = result.errorMessage;
 			return;
 		}
-		if (selectedIngredientIds.includes(selectedIngredient.id)) {
-			errorMessage = `${selectedIngredient.name} is already in the graph.`;
-			return;
-		}
+		if (result.ingredients.length === 0) return;
 
-		onIngredientSelected(selectedIngredient);
+		for (const ingredient of result.ingredients) {
+			onIngredientSelected(ingredient);
+		}
 		searchTerm = '';
 	}
 </script>
 
 <search class="search-panel">
 	<form onsubmit={handleSubmit}>
-		<label class="visually-hidden" for="ingredient-search">Add an ingredient</label>
+		<label class="visually-hidden" for="ingredient-search">Add ingredients</label>
 		<input
 			bind:value={searchTerm}
 			list="available-ingredients"
 			id="ingredient-search"
 			name="ingredient-search"
 			type="search"
-			placeholder="Add ingredient..."
+			placeholder="Add ingredients (comma-separated)..."
 			autocomplete="off"
 			disabled={isLoadingIngredients || availableIngredients.length === 0}
 		/>
@@ -78,7 +76,7 @@
 		<button
 			id="ingredient-submit"
 			type="submit"
-			aria-label="Add ingredient to graph"
+			aria-label="Add ingredients to graph"
 			disabled={isLoadingIngredients || availableIngredients.length === 0}
 		>
 			<Plus size={24} aria-hidden="true" />
