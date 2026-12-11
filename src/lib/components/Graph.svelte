@@ -343,7 +343,7 @@
 		const selectedIngredientIds = [
 			...new Set(selectedIngredients.map((ingredient) => ingredient.id))
 		].sort((firstId, secondId) => firstId - secondId);
-		if (selectedIngredientIds.length < 3) return;
+		if (selectedIngredientIds.length < 2) return;
 
 		const selectedNames = selectedIngredients.map((ingredient) => ingredient.name);
 		const useIds = new Set(selectedNames).size !== selectedNames.length;
@@ -385,12 +385,12 @@
 		<button
 			type="button"
 			onclick={openIngredientGroupPage}
-			disabled={selectedIngredients.length < 3}
+			disabled={selectedIngredients.length < 2}
 		>
 			View pairing for {selectedIngredients.length} ingredients
 		</button>
-		{#if selectedIngredients.length < 3}
-			<p>Add at least three ingredients to view their shared threads.</p>
+		{#if selectedIngredients.length < 2}
+			<p>Add at least two ingredients to view their shared threads.</p>
 		{/if}
 	</div>
 	<div class="graph-frame" bind:this={graphContainer}>
